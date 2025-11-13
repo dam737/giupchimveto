@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #4ec0ca 0%, #87ceeb 100%);
+            font-family: 'Arial', sans-serif;
+        }
+        #gameCanvas {
+            border: 3px solid #333;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            background: #87ceeb;
+        }
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255,255,255,0.95);
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+        }
+        .thank-you {
+            font-size: 24px;
+            color: #ff69b4;
+            font-weight: bold;
+            margin: 20px 0;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 25px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: all 0.3s;
+        }
+        button:hover {
+            background: #45a049;
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let bird = {
+            x: 50,
+            y: 300,
+            velocity: 0,
+            gravity: 0.3,
+            jump: -6.5,
+            size: 25
+        };
+
+        let pipes = [];
+        let score = 0;
+        let gameState = 'playing'; // 'playing', 'goingHome', 'finished'
+        let frameCount = 0;
+        let nest = { x: 350, y: 80, size: 40 };
+        let showNest = false;
+
+        function drawBird() {
+            ctx.fillStyle = gameState === 'goingHome' ? '#FFD700' : '#FFD700';
+            ctx.beginPath();
+            ctx.arc(bird.x, bird.y, bird.size, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Eye
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(bird.x + 8, bird.y - 5, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Beak
+            ctx.fillStyle = '#FF6347';
+            ctx.beginPath();
+            ctx.moveTo(bird.x + 15, bird.y);
+            ctx.lineTo(bird.x + 25, bird.y);
+            ctx.lineTo(bird.x + 15, bird.y + 5);
+            ctx.fill();
+        }
+
+        function drawNest() {
+            if (showNest) {
+                // Nest
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.arc(nest.x, nest.y, nest.size, 0, Math.PI);
+                ctx.fill();
+                
+                // Nest details (sticks)
+                ctx.strokeStyle = '#654321';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 8; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(nest.x - nest.size + i * 10, nest.y);
+                    ctx.lineTo(nest.x - nest.size + i * 10 + 5, nest.y - 10);
+                    ctx.stroke();
+                }
+                
+                // Tree branch
+                ctx.strokeStyle = '#654321';
+                ctx.lineWidth = 8;
+                ctx.beginPath();
+                ctx.moveTo(nest.x - nest.size - 10, nest.y);
+                ctx.lineTo(nest.x + nest.size + 10, nest.y);
+                ctx.stroke();
+                
+                // Arrow pointing to nest
+                ctx.fillStyle = '#FFD700';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('↓ Tổ', nest.x, nest.y - 50);
+            }
+        }
+
+        function drawPipes() {
+            ctx.fillStyle = '#2ecc71';
+            pipes.forEach(pipe => {
+                ctx.fillRect(pipe.x, 0, pipe.width, pipe.topHeight);
+                ctx.fillRect(pipe.x, pipe.topHeight + pipe.gap, pipe.width, canvas.height);
+                
+                // Pipe caps
+                ctx.fillStyle = '#27ae60';
+                ctx.fillRect(pipe.x - 5, pipe.topHeight - 20, pipe.width + 10, 20);
+                ctx.fillRect(pipe.x - 5, pipe.topHeight + pipe.gap, pipe.width + 10, 20);
+                ctx.fillStyle = '#2ecc71';
+            });
+        }
+
+        function drawScore() {
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 30px Arial';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 3;
+            ctx.strokeText(score, 20, 50);
+            ctx.fillText(score, 20, 50);
+            
+            // Instructions at top
+            ctx.font = 'bold 18px Arial';
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 2;
+            ctx.textAlign = 'center';
+            ctx.strokeText('Giúp bé chim Đam về tổ! 🏡', canvas.width / 2, 30);
+            ctx.fillText('Giúp bé chim Đam về tổ! 🏡', canvas.width / 2, 30);
+            ctx.textAlign = 'left';
+        }
+
+        function updateBird() {
+            if (gameState === 'playing') {
+                bird.velocity += bird.gravity;
+                bird.y += bird.velocity;
+
+                if (bird.y + bird.size > canvas.height || bird.y - bird.size < 0) {
+                    gameOver();
+                }
+            } else if (gameState === 'goingHome') {
+                // Bird flies to nest
+                let dx = nest.x - bird.x;
+                let dy = nest.y - bird.y;
+                let distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 5) {
+                    bird.x += dx * 0.05;
+                    bird.y += dy * 0.05;
+                } else {
+                    gameState = 'finished';
+                    showThankYou();
+                }
+            }
+        }
+
+        function updatePipes() {
+            if (gameState !== 'playing') return;
+
+            frameCount++;
+            if (frameCount % 140 === 0) {
+                let topHeight = Math.random() * (canvas.height - 320) + 100;
+                pipes.push({
+                    x: canvas.width,
+                    topHeight: topHeight,
+                    gap: 200,
+                    width: 45,
+                    passed: false
+                });
+            }
+
+            pipes.forEach((pipe, index) => {
+                pipe.x -= 1.8;
+
+                // Check collision
+                if (bird.x + bird.size > pipe.x && bird.x - bird.size < pipe.x + pipe.width) {
+                    if (bird.y - bird.size < pipe.topHeight || bird.y + bird.size > pipe.topHeight + pipe.gap) {
+                        gameOver();
+                    }
+                }
+
+                // Score
+                if (!pipe.passed && pipe.x + pipe.width < bird.x) {
+                    pipe.passed = true;
+                    score++;
+                    
+                    // Show nest when reaching 40 points
+                    if (score >= 40) {
+                        showNest = true;
+                    }
+                    
+                    if (score >= 50) {
+                        gameState = 'goingHome';
+                        pipes = [];
+                    }
+                }
+
+                if (pipe.x + pipe.width < 0) {
+                    pipes.splice(index, 1);
+                }
+            });
+        }
+
+        function showThankYou() {
+            const div = document.createElement('div');
+            div.className = 'game-over';
+            div.innerHTML = `
+                <h2 style="color: #333; margin: 0;">🎉 Chúc Mừng! 🎉</h2>
+                <div class="thank-you">Cảm ơn bạn Trà Giang nhé! 💕</div>
+                <p style="font-size: 18px; color: #666;">Điểm số: ${score}</p>
+                <button onclick="location.reload()">Chơi Lại</button>
+            `;
+            document.body.appendChild(div);
+        }
+
+        function gameOver() {
+            gameState = 'gameOver';
+            const div = document.createElement('div');
+            div.className = 'game-over';
+            div.innerHTML = `
+                <h2 style="color: #ff4444; margin: 0;">Đừng bỏ cuộc bé chim cần về tổ! 😢</h2>
+                <p style="font-size: 20px; color: #333; margin: 15px 0;">Điểm số: ${score}</p>
+                <p style="font-size: 14px; color: #666;">Cần 50 điểm để về tổ!</p>
+                <button onclick="location.reload()">Chơi Lại</button>
+            `;
+            document.body.appendChild(div);
+        }
+
+        function resetGame() {
+            bird.y = 300;
+            bird.velocity = 0;
+            pipes = [];
+            score = 0;
+            frameCount = 0;
+            gameState = 'playing';
+            showNest = false;
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Sky gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87ceeb');
+            gradient.addColorStop(1, '#e0f6ff');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            drawNest();
+            drawPipes();
+            drawBird();
+            drawScore();
+            
+            updateBird();
+            updatePipes();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && gameState === 'playing') {
+                bird.velocity = bird.jump;
+            }
+        });
+
+        canvas.addEventListener('click', () => {
+            if (gameState === 'playing') {
+                bird.velocity = bird.jump;
+            }
+        });
+
+        // Start message
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'white';
+        ctx.font = 'bold 24px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('Chạm vào màn hình để Đam bay :)))', canvas.width/2, canvas.height/2);
+        ctx.font = '18px Arial';
+        ctx.fillText('Nhà ở : 50 điểm', canvas.width/2, canvas.height/2 + 40);
+
+        setTimeout(() => {
+            gameLoop();
+        }, 2000);
+    </script>
+</body>
+</html>
